@@ -44,6 +44,13 @@ data class NetState(
 
 data class PairingView(val uri: String, val pin: String, val securityCode: String, val expiresAt: Long, val host: String?, val lockedUntil: Long)
 
+/** Whether the browser portal is verified to be serving on the TV's LAN address. */
+sealed class PortalStatus {
+    data object Checking : PortalStatus()
+    data class Ready(val url: String) : PortalStatus()
+    data class Unavailable(val reason: String) : PortalStatus()
+}
+
 enum class Decision { AllowOnce, AlwaysAllow, Deny, Timeout }
 
 data class ApprovalRequest(
@@ -85,6 +92,9 @@ class ReceiverHub(val context: Context) {
     val stats: StateFlow<MirrorStats> = _stats
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log = _log.asStateFlow()
+    private val _portalStatus = MutableStateFlow<PortalStatus>(PortalStatus.Checking)
+    val portalStatus = _portalStatus.asStateFlow()
+    @Volatile var portalStartError: String? = null
     private val _switch = MutableStateFlow<SessionSwitchRequest?>(null)
     val switchRequest = _switch.asStateFlow()
     private val _serverError = MutableStateFlow<String?>(null)
@@ -145,10 +155,41 @@ class ReceiverHub(val context: Context) {
     fun refreshPairing() {
         val snap = credentials.snapshot()
         val host = _net.value.ipv4
+        // The QR is a browser link only when the portal is verified to be serving on this address and turned on.
+        // Otherwise it is an app-only mirrorflow:// code, so a phone camera never opens a dead web page.
+        val s = settings.current
+        val browser = _portalStatus.value is PortalStatus.Ready && s.portalEnabled && !s.privacyMode
         val uri = host?.let {
-            PairingInfo(settings.current.receiverName, it, controlPort, portalPort, snap.sessionId, snap.token, identity.fingerprint, snap.expiresAt).toUri()
+            PairingInfo(s.receiverName, it, controlPort, portalPort, snap.sessionId, snap.token, identity.fingerprint, snap.expiresAt).toUri(browser)
         } ?: ""
         _pairing.value = PairingView(uri, snap.pin, Fingerprints.shortCode(identity.fingerprint), snap.expiresAt, host, snap.lockedUntil)
+    }
+
+    /**
+     * Verifies the portal by requesting /healthz on the TV's own LAN address (not localhost): proves the server
+     * is running and listening on the address the QR code advertises. Runs off the main thread.
+     */
+    fun checkPortal() {
+        val p = portal
+        val ip = _net.value.ipv4
+        when {
+            p == null -> { _portalStatus.value = PortalStatus.Unavailable(portalStartError ?: "The browser portal could not start."); refreshPairing(); return }
+            ip == null -> { _portalStatus.value = PortalStatus.Unavailable("Not connected to a network."); refreshPairing(); return }
+        }
+        _portalStatus.value = PortalStatus.Checking
+        val port = portalPort
+        Thread {
+            val result = runCatching {
+                val c = java.net.URL("http://$ip:$port/healthz").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 2500; c.readTimeout = 2500; c.useCaches = false
+                try { c.responseCode == 200 && c.inputStream.bufferedReader().readText().trim() == PortalServer.HEALTH } finally { c.disconnect() }
+            }
+            if (_net.value.ipv4 != ip) return@Thread // network changed meanwhile; a newer check is running
+            _portalStatus.value = if (result.getOrDefault(false)) PortalStatus.Ready("http://$ip:$port")
+            else PortalStatus.Unavailable("The portal isn't answering at $ip:$port (${result.exceptionOrNull()?.javaClass?.simpleName ?: "bad response"}).")
+            log("Browser portal: ${_portalStatus.value}")
+            refreshPairing()
+        }.apply { isDaemon = true }.start()
     }
 
     // ---- approvals -----------------------------------------------------------------------------

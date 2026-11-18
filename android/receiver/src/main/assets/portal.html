@@ -46,6 +46,12 @@
   <section id="connect" class="card">
     <div id="connectStatus" class="pill"><i></i>Connecting…</div>
     <p id="connectText" class="dim">Accept the request on your TV with the remote.</p>
+    <form id="pinForm" class="hidden" autocomplete="off">
+      <p class="dim" style="margin-bottom:8px">Enter the 6-digit PIN shown on the TV:</p>
+      <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••••"
+        style="width:100%;box-sizing:border-box;font:600 28px ui-monospace,monospace;letter-spacing:10px;text-align:center;padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(26,36,83,.9);color:var(--text);margin-bottom:12px">
+      <button type="submit">Connect</button>
+    </form>
   </section>
 
   <section id="app" class="hidden">
@@ -87,7 +93,8 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const params = new URLSearchParams(location.hash.slice(1));
+  // Pairing code from the QR: query string (current) or #fragment (QR codes from receiver 1.0/1.1).
+  const params = new URLSearchParams(location.search.slice(1) || location.hash.slice(1));
   let token = sessionStorage.getItem('mfToken');
   let xhr = null, queue = [], cancelled = false;
 
@@ -106,22 +113,43 @@
   }
 
   async function start() {
-    // The pairing code arrives in the URL fragment, which browsers never send to the server.
+    // Remove the one-time code from the address bar and history.
     history.replaceState(null, '', location.pathname);
     if (token) { try { await showApp(); return; } catch (e) { /* fall through */ } }
-    if (!params.get('s') || !params.get('k')) {
-      setConnect('Scan the QR code on the TV', 'bad', 'This page needs the one-time code from the TV. Open MirrorFlow on the TV and scan its QR code with your camera.');
-      return;
-    }
+    if (!params.get('s') || !params.get('k')) { askPin(''); return; }
+    await createSession({ s: params.get('s'), k: params.get('k') }, true);
+  }
+
+  const device = (navigator.userAgentData && navigator.userAgentData.platform) ||
+    (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'iPhone/iPad browser' : /Android/.test(navigator.userAgent) ? 'Android browser' : 'Browser');
+
+  async function createSession(cred, fromQr) {
+    $('pinForm').classList.add('hidden');
     setConnect('Waiting for approval on the TV…', '', 'Accept the request on your TV with the remote. It expires after 30 seconds.');
     try {
-      const device = (navigator.userAgentData && navigator.userAgentData.platform) || (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPad browser' : /Android/.test(navigator.userAgent) ? 'Android browser' : 'Browser');
       const res = await api('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ s: params.get('s'), k: params.get('k'), device }) });
+        body: JSON.stringify(Object.assign({ device }, cred)) });
       token = res.token; sessionStorage.setItem('mfToken', token);
       await showApp();
-    } catch (e) { setConnect('Not connected', 'bad', e.message); }
+    } catch (e) {
+      // A used or expired QR code (or a wrong PIN) falls back to PIN entry instead of a dead end.
+      askPin(e.message + (fromQr ? ' You can enter the PIN instead.' : ''));
+    }
   }
+
+  function askPin(message) {
+    setConnect(message ? 'Not connected' : 'Connect to your TV', message ? 'bad' : '', message || 'Open MirrorFlow on the TV, then enter the PIN shown under "Pairing PIN".');
+    $('pinForm').classList.remove('hidden');
+    $('pin').value = '';
+    $('pin').focus();
+  }
+
+  $('pinForm').onsubmit = e => {
+    e.preventDefault();
+    const pin = $('pin').value.replace(/\D/g, '');
+    if (pin.length !== 6) { $('pin').focus(); return; }
+    createSession({ pin }, false);
+  };
 
   async function showApp() {
     const info = await api('/api/info');

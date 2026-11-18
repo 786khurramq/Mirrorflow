@@ -20,8 +20,8 @@ android {
         applicationId = "com.mirrorflow.tv"
         minSdk = 26          // Android 8.0+: covers NVIDIA Shield (Android 11) and MINIX U8K Ultra (Android 11)
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
 
     signingConfigs {
@@ -59,6 +59,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging { resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES") }
 }
 
@@ -76,4 +77,18 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     "airplayImplementation"(project(":airplay"))
+
+    // JVM UI tests for TV remote (D-pad) navigation: Robolectric + Compose UI test. Test-only, not in the APK.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// The TV-remote UI tests exercise main-source-set screens, identical in both flavours. They run on the
+// "standardDebug" variant only: Robolectric has no EGL (the AirPlay flavour's renderer reads EGL constants at
+// startup), and the Compose test activity manifest is debug-only.
+tasks.configureEach { if (name.endsWith("UnitTest") && name.startsWith("test") && name != "testStandardDebugUnitTest") enabled = false }

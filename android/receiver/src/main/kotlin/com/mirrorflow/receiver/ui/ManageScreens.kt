@@ -30,7 +30,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,11 +133,10 @@ fun SettingsScreen(hub: ReceiverHub, onBack: () -> Unit) {
                 SectionLabel("Receiver")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Receiver name", Modifier.width(260.dp), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    OutlinedTextField(
-                        name, { name = it.take(40) }, singleLine = true, modifier = Modifier.width(420.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { set { it.copy(receiverName = name) }; hub.refreshPairing() }),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Flow.Cyan, unfocusedBorderColor = c.outline, focusedTextColor = c.text, unfocusedTextColor = c.text),
+                    TvTextField(
+                        name, { name = it.take(40) }, Modifier.width(420.dp),
+                        onCommit = { set { it.copy(receiverName = name) }; hub.refreshPairing() },
+                        onCancel = { name = s.receiverName },
                     )
                     Spacer(Modifier.width(12.dp))
                     SpectrumButton("Save", { set { it.copy(receiverName = name) }; hub.refreshPairing() }, secondary = true)
@@ -192,6 +207,63 @@ fun SettingsScreen(hub: ReceiverHub, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Text field for D-pad remotes. A plain Material text field grabs focus as soon as the remote lands on it and then
+ * consumes Up/Down (cursor movement), trapping navigation. Here the field is a normal focusable control until the
+ * user presses OK; only then does it become an editable text field with the keyboard. Done saves, Up/Down leaves
+ * editing (keeping the text for Save), Back cancels the edit. Focus returns to the field afterwards.
+ */
+@Composable
+internal fun TvTextField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, onCommit: () -> Unit, onCancel: () -> Unit) {
+    val c = LocalFlowColors.current
+    var editing by remember { mutableStateOf(false) }
+    var restoreFocus by remember { mutableStateOf(false) }
+    val displayFocus = remember { FocusRequester() }
+    val editFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun leave(cancel: Boolean) {
+        if (cancel) onCancel()
+        keyboard?.hide()
+        editing = false
+        restoreFocus = true
+    }
+    val shape = RoundedCornerShape(6.dp)
+    if (editing) {
+        BackHandler { leave(cancel = true) }
+        OutlinedTextField(
+            value, onValueChange, singleLine = true,
+            modifier = modifier.focusRequester(editFocus).onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionUp, Key.DirectionDown -> { leave(cancel = false); true }
+                    Key.Back, Key.Escape -> { leave(cancel = true); true }
+                    else -> false
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onCommit(); leave(cancel = false) }),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Flow.Cyan, unfocusedBorderColor = c.outline, focusedTextColor = c.text, unfocusedTextColor = c.text),
+        )
+        LaunchedEffect(Unit) { runCatching { editFocus.requestFocus() }; keyboard?.show() }
+    } else {
+        val source = remember { MutableInteractionSource() }
+        val focused by source.collectIsFocusedAsState()
+        Row(
+            modifier.height(56.dp).focusRequester(displayFocus)
+                .clip(shape)
+                .background(if (focused) Flow.Cyan.copy(alpha = 0.10f) else Color.Transparent)
+                .border(if (focused) 2.dp else 1.dp, if (focused) Flow.Cyan else c.outline, shape)
+                .clickable(source, indication = null, role = Role.Button) { editing = true }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = c.text, maxLines = 1)
+            if (focused) Text("OK to edit", style = MaterialTheme.typography.labelMedium, color = Flow.Cyan)
+        }
+        LaunchedEffect(restoreFocus) { if (restoreFocus) { runCatching { displayFocus.requestFocus() }; restoreFocus = false } }
     }
 }
 

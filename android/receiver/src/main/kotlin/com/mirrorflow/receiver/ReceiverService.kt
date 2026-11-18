@@ -120,10 +120,12 @@ class ReceiverService : Service() {
         } catch (e: BindException) {
             PortalServer(hub, 0).also { it.start(30_000, true) }
         } catch (e: Exception) {
-            hub.log("Browser portal unavailable: ${e.message}"); null
+            hub.portalStartError = "The browser portal could not start: ${e.message}"
+            hub.log(hub.portalStartError!!); null
         }
         hub.portal?.let { hub.portalPort = it.listeningPort }
         hub.refreshNetwork()
+        hub.checkPortal()
         advertise()
     }
 
@@ -136,7 +138,7 @@ class ReceiverService : Service() {
             private fun changed() { main.post {
                 val before = hub.net.value.ipv4
                 hub.refreshNetwork()
-                if (before != hub.net.value.ipv4) { hub.log("Network changed: ${hub.net.value.transport} ${hub.net.value.ipv4 ?: "offline"}"); readvertise() }
+                if (before != hub.net.value.ipv4) { hub.log("Network changed: ${hub.net.value.transport} ${hub.net.value.ipv4 ?: "offline"}"); readvertise(); hub.checkPortal() }
             } }
         }
         cm.registerDefaultNetworkCallback(cb)

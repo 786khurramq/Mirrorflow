@@ -50,8 +50,11 @@ class ProtocolTest {
         val fp = "a".repeat(64)
         val p = PairingInfo("Living Room TV", "192.168.1.40", 47800, 47801, "sess", "tok-_1", fp, 1_900_000_000)
         val uri = p.toUri()
-        assertTrue(uri.startsWith("http://192.168.1.40:47801/#mf=1"), uri)
+        assertTrue(uri.startsWith("http://192.168.1.40:47801/?mf=1"), uri)
         assertEquals(p, PairingInfo.parse(uri))
+        assertEquals(p, PairingInfo.parse(p.toUri(browser = false)))
+        // Codes from receiver 1.0/1.1 (fragment form) still parse.
+        assertEquals(p, PairingInfo.parse(uri.replace("/?mf=", "/#mf=")))
         assertNull(PairingInfo.parse("https://example.com/"))
         assertNull(PairingInfo.parse("not a url"))
     }

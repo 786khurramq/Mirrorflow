@@ -49,10 +49,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -260,10 +262,9 @@ fun AirPlaySettingsSection(hub: ReceiverHub) {
     var name by remember { mutableStateOf(s.airplayName.ifBlank { s.receiverName }) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("AirPlay name", Modifier.width(260.dp), style = MaterialTheme.typography.titleMedium, color = c.text)
-        OutlinedTextField(name, { name = it.take(40) }, singleLine = true, modifier = Modifier.width(420.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { setAndRestart { it.copy(airplayName = name.trim()) } }),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Flow.Cyan, unfocusedBorderColor = c.outline, focusedTextColor = c.text, unfocusedTextColor = c.text))
+        TvTextField(name, { name = it.take(40) }, Modifier.width(420.dp),
+            onCommit = { setAndRestart { it.copy(airplayName = name.trim()) } },
+            onCancel = { name = s.airplayName.ifBlank { s.receiverName } })
         Spacer(Modifier.width(12.dp))
         SpectrumButton("Save", { setAndRestart { it.copy(airplayName = name.trim()) } }, secondary = true)
     }
@@ -331,12 +332,17 @@ fun AirPlayPlaybackScreen(hub: ReceiverHub, mode: Mode.AirPlay) {
     val rootFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { while (true) { stats = ext.videoStats(); delay(1000) } }
-    LaunchedEffect(poke, overlay) {
-        if (overlay) { runCatching { overlayFocus.requestFocus() }; delay(6000); overlay = false } else runCatching { rootFocus.requestFocus() }
+    // Focus moves into the overlay only when it opens. (Previously this effect was also keyed on every key press,
+    // which pulled focus back to the first control and made Left/Right impossible.)
+    LaunchedEffect(overlay) {
+        if (overlay) { withFrameNanos { }; runCatching { overlayFocus.requestFocus() } } else runCatching { rootFocus.requestFocus() }
     }
-    BackHandler(enabled = overlay) { overlay = false }
+    // Auto-hide after inactivity; any key press restarts the timer.
+    LaunchedEffect(overlay, poke) { if (overlay) { delay(6000); overlay = false } }
+    // Back hides the overlay; with the overlay hidden it shows it (never leaves or disconnects by surprise).
+    BackHandler { if (overlay) overlay = false else { overlay = true; poke++ } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusable()
+        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusProperties { canFocus = !overlay }.focusable()
             .onKeyEvent { if (it.type == KeyEventType.KeyUp && !overlay) { overlay = true; poke++; true } else false },
     ) {
         if (mode.audioOnly && !ap.mirroring) {

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -71,6 +72,7 @@ import com.mirrorflow.design.Wordmark
 import com.mirrorflow.receiver.ApprovalRequest
 import com.mirrorflow.receiver.Decision
 import com.mirrorflow.receiver.ReceiverHub
+import com.mirrorflow.receiver.PortalStatus
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -83,6 +85,9 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
     val net by hub.net.collectAsStateWithLifecycle()
     val settings by hub.settings.values.collectAsStateWithLifecycle()
     val serverError by hub.serverError.collectAsStateWithLifecycle()
+    val portal by hub.portalStatus.collectAsStateWithLifecycle()
+    // Rebuild the QR when the portal is switched on/off so it never points at a portal that refuses browsers.
+    LaunchedEffect(settings.portalEnabled, settings.privacyMode) { hub.refreshPairing() }
     var revealUntil by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -149,6 +154,15 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                     val secs = ((pairing?.expiresAt ?: 0) - now / 1000).coerceAtLeast(0)
                     Text(if (hidden) "Reveal codes to pair a new device" else "Scan with the MirrorFlow app or your camera · refreshes in ${secs / 60}:${"%02d".format(secs % 60)}",
                         style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+                    // Browser portal state: the manual address (log in with the PIN) or why the browser can't be used.
+                    if (!hidden) when (val ps = portal) {
+                        is PortalStatus.Ready -> if (settings.portalEnabled && !settings.privacyMode)
+                            Text("Browser: ${ps.url}  (enter the PIN)", style = MaterialTheme.typography.bodyMedium, color = Flow.Cyan)
+                        else Text("Browser portal is off in Settings. Camera scans need the MirrorFlow app.", style = MaterialTheme.typography.bodyMedium, color = Flow.Warning)
+                        is PortalStatus.Checking -> Text("Starting browser portal…", style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+                        is PortalStatus.Unavailable -> Text("Browser connect unavailable: ${ps.reason} The MirrorFlow app can still scan this code.",
+                            style = MaterialTheme.typography.bodyMedium, color = Flow.Warning, maxLines = 2)
+                    }
                     Spacer(Modifier.height(12.dp))
                     // Optional receiver modes (AirPlay / Miracast). Additions only; the pairing UI above is unchanged.
                     ReceiverModeCards(hub, onOpen = onNavigate, modifier = Modifier.fillMaxWidth())
@@ -162,6 +176,7 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                 SpectrumButton("Received files", { onNavigate(Screen.Files) }, if (settings.privacyMode) Modifier else Modifier.focusRequester(firstFocus), icon = Icons.Rounded.Folder, secondary = true)
                 SpectrumButton("History", { onNavigate(Screen.History) }, icon = Icons.Rounded.History, secondary = true)
                 SpectrumButton("Settings", { onNavigate(Screen.Settings) }, icon = Icons.Rounded.Settings, secondary = true)
+                SpectrumButton("New code", { hub.credentials.rotateAll(); hub.refreshPairing(); hub.checkPortal() }, icon = Icons.Rounded.Refresh, secondary = true)
                 Spacer(Modifier.weight(1f))
                 SpectrumButton("Exit", onExit, icon = Icons.Rounded.PowerSettingsNew, secondary = true)
             }

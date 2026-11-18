@@ -30,9 +30,16 @@ data class PairingInfo(
     val fingerprint: String,
     val expiresAtEpochSec: Long,
 ) {
-    fun toUri(): String {
+    /**
+     * [browser] = true: http URL of the receiver's portal, so phone cameras open it in the browser.
+     * [browser] = false: app-only mirrorflow:// URI, used while the portal is unavailable (no broken web link).
+     * Parameters travel in the query string: some QR scanners and browsers drop #fragments.
+     * Both forms are accepted by every MirrorFlow app version (parse() reads fragment or query).
+     */
+    fun toUri(browser: Boolean = true): String {
         fun e(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-        return "http://$host:$portalPort/#mf=${Wire.PROTOCOL_VERSION}&n=${e(name)}&p=$port&s=${e(sessionId)}" +
+        val scheme = if (browser) "http" else "mirrorflow"
+        return "$scheme://$host:$portalPort/?mf=${Wire.PROTOCOL_VERSION}&n=${e(name)}&p=$port&s=${e(sessionId)}" +
             "&k=${e(token)}&f=$fingerprint&x=$expiresAtEpochSec"
     }
 

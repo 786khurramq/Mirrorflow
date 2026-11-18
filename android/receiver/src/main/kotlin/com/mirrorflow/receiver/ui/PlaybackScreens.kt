@@ -43,10 +43,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,13 +91,18 @@ fun MirrorScreen(hub: ReceiverHub, mode: Mode.Mirroring) {
     var poke by remember { mutableIntStateOf(0) }
     val rootFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
-    LaunchedEffect(poke, overlay) {
-        if (overlay) { runCatching { overlayFocus.requestFocus() }; delay(6000); overlay = false } else runCatching { rootFocus.requestFocus() }
+    // Focus moves into the overlay only when it opens. (Previously this effect was also keyed on every key press,
+    // which pulled focus back to the first control and made Left/Right impossible.)
+    LaunchedEffect(overlay) {
+        if (overlay) { withFrameNanos { }; runCatching { overlayFocus.requestFocus() } } else runCatching { rootFocus.requestFocus() }
     }
-    BackHandler(enabled = overlay) { overlay = false }
+    // Auto-hide after inactivity; any key press restarts the timer.
+    LaunchedEffect(overlay, poke) { if (overlay) { delay(6000); overlay = false } }
+    // Back hides the overlay; with the overlay hidden it shows it (never leaves or disconnects by surprise).
+    BackHandler { if (overlay) overlay = false else { overlay = true; poke++ } }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusable()
+        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusProperties { canFocus = !overlay }.focusable()
             .onKeyEvent { if (it.type == KeyEventType.KeyUp && !overlay) { overlay = true; poke++; true } else false },
     ) {
         VideoSurface(hub, stats.width, stats.height, stats.rotation, settings.aspectMode)
@@ -206,14 +213,18 @@ fun CastScreen(hub: ReceiverHub, mode: Mode.Casting) {
     var duration by remember { mutableLongStateOf(0L) }
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(poke, overlay) {
-        if (overlay) { runCatching { playFocus.requestFocus() }; delay(5000); overlay = false } else runCatching { rootFocus.requestFocus() }
+    // Focus moves into the overlay only when it opens. (Previously this effect was also keyed on every key press,
+    // which pulled focus back to the first control and made Left/Right impossible.)
+    LaunchedEffect(overlay) {
+        if (overlay) { withFrameNanos { }; runCatching { playFocus.requestFocus() } } else runCatching { rootFocus.requestFocus() }
     }
+    // Auto-hide after inactivity; any key press restarts the timer.
+    LaunchedEffect(overlay, poke) { if (overlay) { delay(5000); overlay = false } }
     LaunchedEffect(state.index, state.items) { while (true) { hub.cast.player?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }; delay(500) } }
     BackHandler { if (overlay) hub.cast.command("stop", null) else { overlay = true; poke++ } }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusable()
+        Modifier.fillMaxSize().background(Color.Black).focusRequester(rootFocus).focusProperties { canFocus = !overlay }.focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || overlay) return@onKeyEvent false
                 when (e.key) {

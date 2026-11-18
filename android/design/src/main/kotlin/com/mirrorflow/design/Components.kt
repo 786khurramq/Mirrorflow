@@ -233,10 +233,12 @@ fun FlowChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val bg by animateColorAsState(if (selected) Flow.Blue.copy(alpha = 0.22f) else c.surfaceHigh.copy(alpha = 0.6f), label = "bg")
+    // Focus (remote cursor) must read differently from "selected": it scales up with a thicker spectrum border.
+    val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "s")
     val shape = RoundedCornerShape(14.dp)
     Box(
-        modifier.clip(shape).background(bg)
-            .border(if (focused || selected) 2.dp else 1.dp, if (focused) Flow.Spectrum else if (selected) Brush.linearGradient(listOf(Flow.Blue, Flow.Blue)) else Brush.linearGradient(listOf(c.outline, c.outline)), shape)
+        modifier.scale(scale).clip(shape).background(bg)
+            .border(if (focused) 3.dp else if (selected) 2.dp else 1.dp, if (focused) Flow.Spectrum else if (selected) Brush.linearGradient(listOf(Flow.Blue, Flow.Blue)) else Brush.linearGradient(listOf(c.outline, c.outline)), shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {

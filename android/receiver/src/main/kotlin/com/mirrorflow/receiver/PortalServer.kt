@@ -77,6 +77,8 @@ class PortalServer(private val hub: ReceiverHub, port: Int) : NanoHTTPD(port) {
             }
         }
         if (method == Method.POST && path == "/api/session") return createSession(session)
+        // Used by the receiver to verify the portal is really serving on its LAN address before showing the QR.
+        if (method == Method.GET && path == "/healthz") return text(Response.Status.OK, HEALTH)
 
         val g = grant(session) ?: return json(Response.Status.UNAUTHORIZED, """{"error":"Session expired. Scan the QR code on the TV again."}""")
         return when {
@@ -104,13 +106,15 @@ class PortalServer(private val hub: ReceiverHub, port: Int) : NanoHTTPD(port) {
         }
     }
 
-    @Serializable private data class SessionReq(val s: String, val k: String, val device: String = "Browser")
+    /** Either the QR credentials (s + k) or the PIN shown on the TV (for a manually typed address). */
+    @Serializable private data class SessionReq(val s: String? = null, val k: String? = null, val pin: String? = null, val device: String = "Browser")
 
     private fun createSession(session: IHTTPSession): Response {
         val body = readBody(session, 4096)
         val req = runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(SessionReq.serializer(), body) }.getOrNull()
             ?: return json(Response.Status.BAD_REQUEST, """{"error":"Bad request"}""")
-        when (val r = hub.credentials.verifyQr(req.s, req.k)) {
+        val check = if (req.pin != null) hub.credentials.verifyPin(req.pin) else hub.credentials.verifyQr(req.s, req.k)
+        when (val r = check) {
             is PairingCredentials.Result.Fail -> return json(Response.Status.UNAUTHORIZED, """{"error":"${r.reason}"}""")
             PairingCredentials.Result.Ok -> Unit
         }
@@ -173,5 +177,6 @@ class PortalServer(private val hub: ReceiverHub, port: Int) : NanoHTTPD(port) {
     companion object {
         const val IDLE_MS = 30 * 60_000L
         const val MAX_UPLOAD = 8L * 1024 * 1024 * 1024
+        const val HEALTH = "mirrorflow-portal"
     }
 }

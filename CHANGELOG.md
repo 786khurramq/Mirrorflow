@@ -1,5 +1,27 @@
 # Changelog
 
+## Receiver 1.1.1: bug fixes (QR browser connect, Settings remote focus, mirroring overlay remote control)
+
+### Bug 1: QR browser connect
+- `protocol/.../Pairing.kt`: `toUri(browser)` puts the pairing parameters in the query string (some scanners and browsers drop `#fragments`) and has an app-only `mirrorflow://` form. Old fragment codes still parse (test added).
+- `receiver/.../ReceiverHub.kt`: `PortalStatus` + `checkPortal()` (GET `/healthz` on the TV's own LAN IP). The QR is a web link only when the portal is verified and turned on.
+- `receiver/.../ReceiverService.kt`: records portal start errors and runs the check at start and on network change.
+- `receiver/.../PortalServer.kt`: `/healthz`; PIN login for a manually typed address.
+- `receiver/src/main/assets/portal.html`: reads query or fragment; PIN entry when no or used code.
+- `receiver/.../ui/HomeScreen.kt`: portal status line (manual URL, or the reason it's unavailable) and a **New code** button.
+
+### Bug 2: Settings focus trapped in Receiver Name
+- `receiver/.../ui/ManageScreens.kt`: new `TvTextField` (focusable control, OK to edit, Done saves, Up/Down leaves, Back cancels, focus restored); used for Receiver Name.
+- `receiver/.../ui/ReceiverModes.kt`: same field for the AirPlay name.
+
+### Bug 3: Mirroring overlay not navigable
+- `receiver/.../ui/PlaybackScreens.kt` (mirroring + Media Cast) and `ui/ReceiverModes.kt` (AirPlay): focus moves into the overlay only when it opens (not on every key press); the hidden full-screen layer can't steal focus while the overlay is shown; Back toggles the overlay instead of leaving the screen.
+- `design/.../Components.kt`: `FlowChip` focus now scales up with a thicker border, distinct from "selected".
+
+### Tests
+- `receiver/src/test/.../TvRemoteNavigationTest.kt` (Robolectric + Compose): 6 D-pad tests; 4 fail on 1.1.0, all pass on 1.1.1.
+- `receiver/build.gradle.kts`: test-only dependencies; version 1.1.1 (code 3).
+
 ## Receiver 1.1.0: optional AirPlay mode, Miracast feasibility (phone app, iOS app and protocol unchanged)
 
 ### New files
