@@ -1,0 +1,8 @@
+android/.gradle/
+android/**/build/
+android/build/
+android/.kotlin/
+android/local.properties
+android/keystore.properties
+*.jks
+ios/*.xcodeproj

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320x180dp leanback banner -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="0" android:startColor="#FF0B1230" android:centerColor="#FF131C42" android:endColor="#FF060A18" /></shape></item>
+    <item android:gravity="center_vertical|start" android:left="18dp" android:width="96dp" android:height="96dp" android:drawable="@drawable/ic_logo" />
+    <item android:gravity="bottom" android:height="4dp"><shape><gradient android:angle="0" android:startColor="#8B5CF6" android:centerColor="#3B82F6" android:endColor="#22D3EE" /></shape></item>
+</layer-list>

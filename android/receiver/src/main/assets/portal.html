@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>MirrorFlow · Send to TV</title>
+<style>
+  :root { --bg:#060a18; --bg2:#0b1230; --surface:rgba(19,28,66,.78); --line:rgba(120,140,220,.18);
+          --text:#e9edff; --dim:#9aa3c7; --violet:#8b5cf6; --blue:#3b82f6; --cyan:#22d3ee; --ok:#34d399; --bad:#f87171; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; min-height:100%; background:linear-gradient(180deg,var(--bg),var(--bg2)); color:var(--text);
+              font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body::before { content:""; position:fixed; inset:-20%; pointer-events:none;
+    background:radial-gradient(40% 35% at 15% 10%, rgba(139,92,246,.22), transparent 70%),
+               radial-gradient(40% 35% at 90% 90%, rgba(34,211,238,.16), transparent 70%); }
+  main { position:relative; max-width:560px; margin:0 auto; padding:28px 18px 60px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:22px; }
+  .mark { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--violet),var(--blue),var(--cyan)); }
+  h1 { font-size:22px; margin:0; letter-spacing:-.3px; }
+  h1 b { background:linear-gradient(90deg,var(--violet),var(--cyan)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:22px; padding:18px; margin-bottom:14px; backdrop-filter:blur(14px); }
+  .dim { color:var(--dim); font-size:14px; }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:99px; font-size:13px; background:rgba(34,211,238,.12); color:var(--cyan); }
+  .pill.ok { background:rgba(52,211,153,.12); color:var(--ok); } .pill.bad { background:rgba(248,113,113,.12); color:var(--bad); }
+  .pill i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  button, .btn { appearance:none; border:0; border-radius:16px; padding:14px 18px; font:600 15px system-ui,sans-serif; color:#fff; cursor:pointer;
+    background:linear-gradient(90deg,var(--violet),var(--blue),var(--cyan)); width:100%; }
+  button.secondary { background:rgba(26,36,83,.9); border:1px solid var(--line); }
+  button:disabled { opacity:.45; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  .drop { border:1.5px dashed rgba(120,140,220,.35); border-radius:18px; padding:26px 14px; text-align:center; }
+  .bar { height:8px; border-radius:8px; background:rgba(255,255,255,.08); overflow:hidden; margin:10px 0 6px; }
+  .bar > div { height:100%; width:0; background:linear-gradient(90deg,var(--violet),var(--cyan)); transition:width .15s; }
+  ul { list-style:none; margin:0; padding:0; } li { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  li:first-child { border-top:0; } li span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li button { width:auto; padding:8px 14px; font-size:13px; }
+  label.check { display:flex; gap:10px; align-items:center; margin-top:12px; font-size:14px; color:var(--dim); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><div class="mark"></div><h1>Mirror<b>Flow</b></h1></header>
+
+  <section id="connect" class="card">
+    <div id="connectStatus" class="pill"><i></i>Connecting…</div>
+    <p id="connectText" class="dim">Accept the request on your TV with the remote.</p>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="card">
+      <div class="pill ok"><i></i><span id="tvName">Connected</span></div>
+      <p class="dim" style="margin-bottom:0">Send photos, videos, music or any file to this TV. This page cannot mirror your phone's screen. For that, use the MirrorFlow app.</p>
+    </div>
+
+    <div class="card">
+      <div class="drop">
+        <p style="margin-top:0">Choose files to send</p>
+        <input id="picker" type="file" multiple class="hidden">
+        <button id="choose">Select files</button>
+        <label class="check"><input id="autoplay" type="checkbox" checked> Play photos, videos and music on the TV when they arrive</label>
+      </div>
+      <div id="progressBox" class="hidden">
+        <p id="progressName" style="margin:14px 0 0"></p>
+        <div class="bar"><div id="bar"></div></div>
+        <div class="row" style="align-items:center"><span id="progressText" class="dim"></span><button id="cancel" class="secondary" style="flex:0 0 auto;width:auto">Cancel</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <p style="margin-top:0">Playback on TV</p>
+      <div class="row">
+        <button class="secondary" data-cmd="prev">⏮</button>
+        <button class="secondary" data-cmd="toggle">⏯</button>
+        <button class="secondary" data-cmd="next">⏭</button>
+        <button class="secondary" data-cmd="stop">■</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <p style="margin-top:0">On the TV</p>
+      <ul id="files"><li class="dim">Nothing yet</li></ul>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.hash.slice(1));
+  let token = sessionStorage.getItem('mfToken');
+  let xhr = null, queue = [], cancelled = false;
+
+  function setConnect(text, cls, detail) {
+    const p = $('connectStatus'); p.className = 'pill ' + (cls || ''); p.innerHTML = '<i></i>' + text;
+    if (detail !== undefined) $('connectText').textContent = detail;
+  }
+
+  async function api(path, opts = {}) {
+    opts.headers = Object.assign({}, opts.headers, token ? { 'X-MF-Token': token } : {});
+    const r = await fetch(path, opts);
+    const body = await r.json().catch(() => ({}));
+    if (r.status === 401) { sessionStorage.removeItem('mfToken'); token = null; }
+    if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+    return body;
+  }
+
+  async function start() {
+    // The pairing code arrives in the URL fragment, which browsers never send to the server.
+    history.replaceState(null, '', location.pathname);
+    if (token) { try { await showApp(); return; } catch (e) { /* fall through */ } }
+    if (!params.get('s') || !params.get('k')) {
+      setConnect('Scan the QR code on the TV', 'bad', 'This page needs the one-time code from the TV. Open MirrorFlow on the TV and scan its QR code with your camera.');
+      return;
+    }
+    setConnect('Waiting for approval on the TV…', '', 'Accept the request on your TV with the remote. It expires after 30 seconds.');
+    try {
+      const device = (navigator.userAgentData && navigator.userAgentData.platform) || (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPad browser' : /Android/.test(navigator.userAgent) ? 'Android browser' : 'Browser');
+      const res = await api('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ s: params.get('s'), k: params.get('k'), device }) });
+      token = res.token; sessionStorage.setItem('mfToken', token);
+      await showApp();
+    } catch (e) { setConnect('Not connected', 'bad', e.message); }
+  }
+
+  async function showApp() {
+    const info = await api('/api/info');
+    $('tvName').textContent = 'Connected to ' + info.name;
+    $('connect').classList.add('hidden'); $('app').classList.remove('hidden');
+    renderFiles(info.files);
+  }
+
+  function renderFiles(files) {
+    const ul = $('files'); ul.innerHTML = '';
+    if (!files.length) { ul.innerHTML = '<li class="dim">Nothing yet</li>'; return; }
+    for (const f of files) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.textContent = f.name; li.appendChild(s);
+      if (/^(image|video|audio)\//.test(f.mime)) {
+        const b = document.createElement('button'); b.textContent = 'Play'; b.className = 'secondary';
+        b.onclick = () => api('/api/play?id=' + encodeURIComponent(f.id), { method: 'POST' }).catch(e => alert(e.message));
+        li.appendChild(b);
+      }
+      ul.appendChild(li);
+    }
+  }
+
+  function fmt(n) { return n > 1e9 ? (n/1e9).toFixed(2)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.round(n/1e3)+' KB'; }
+
+  function uploadNext() {
+    const file = queue.shift();
+    if (!file || cancelled) { $('progressBox').classList.add('hidden'); cancelled = false; queue = []; api('/api/info').then(i => renderFiles(i.files)).catch(()=>{}); return; }
+    $('progressBox').classList.remove('hidden');
+    $('progressName').textContent = file.name + (queue.length ? '  (+' + queue.length + ' more)' : '');
+    $('bar').style.width = '0%';
+    const play = $('autoplay').checked && /^(image|video|audio)\//.test(file.type) ? 1 : 0;
+    xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(file.name) + '&mime=' + encodeURIComponent(file.type || '') + '&play=' + play);
+    xhr.setRequestHeader('X-MF-Token', token);
+    const t0 = performance.now();
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      $('bar').style.width = (100 * e.loaded / e.total).toFixed(1) + '%';
+      const rate = e.loaded / ((performance.now() - t0) / 1000);
+      $('progressText').textContent = fmt(e.loaded) + ' of ' + fmt(e.total) + ' · ' + fmt(rate) + '/s';
+    };
+    xhr.onload = () => {
+      if (xhr.status === 401) { sessionStorage.removeItem('mfToken'); location.reload(); return; }
+      if (xhr.status !== 200) { let m = 'Upload failed'; try { m = JSON.parse(xhr.responseText).error; } catch (e) {} alert(m); }
+      uploadNext();
+    };
+    xhr.onerror = () => { if (!cancelled) alert('Connection to the TV was lost.'); uploadNext(); };
+    xhr.onabort = () => uploadNext();
+    xhr.send(file);
+  }
+
+  $('choose').onclick = () => $('picker').click();
+  $('picker').onchange = e => { queue = Array.from(e.target.files); e.target.value = ''; cancelled = false; uploadNext(); };
+  $('cancel').onclick = () => { cancelled = true; if (xhr) xhr.abort(); };
+  document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () =>
+    api('/api/control?cmd=' + b.dataset.cmd, { method: 'POST' }).catch(e => alert(e.message)));
+  start();
+})();
+</script>
+</body>
+</html>

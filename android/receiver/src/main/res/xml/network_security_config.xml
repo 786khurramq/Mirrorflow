@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Media casting streams from the sender's phone over the local network (plain HTTP with a random,
+     per-session URL token). Control and mirroring traffic always uses TLS on its own socket. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
