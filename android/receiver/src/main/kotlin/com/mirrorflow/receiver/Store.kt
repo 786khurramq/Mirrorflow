@@ -34,6 +34,15 @@ class ReceiverSettings(context: Context) {
         val privacyMode: Boolean = false,
         val aspectMode: Int = 0,               // 0 fit, 1 fill, 2 stretch
         val audioEnabled: Boolean = true,
+        // ---- Optional AirPlay receiver mode (only used by the "airplay" build flavour) ----
+        val airplayEnabled: Boolean = false,
+        val airplayName: String = "",           // empty = same as receiverName
+        val airplayRequirePin: Boolean = false,
+        val airplayAutoStart: Boolean = true,   // start with MirrorFlow and at boot while enabled
+        val airplayResolution: String = "1920x1080", // 1280x720 | 1920x1080 | 3840x2160 | auto
+        val airplayMaxFps: Int = 60,            // 30 | 60
+        val airplayHevc: Int = 0,               // 0 auto, 1 off, 2 on
+        val airplayAudio: Boolean = true,       // also accept AirPlay music (audio-only)
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)

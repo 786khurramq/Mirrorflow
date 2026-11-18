@@ -63,7 +63,7 @@ import com.mirrorflow.receiver.ReceiverHub
 import com.mirrorflow.receiver.ReceiverSettings
 
 @Composable
-private fun ManageScaffold(title: String, subtitle: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ManageScaffold(title: String, subtitle: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = LocalFlowColors.current
     val back = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { back.requestFocus() } }
@@ -85,7 +85,7 @@ private fun ManageScaffold(title: String, subtitle: String, onBack: () -> Unit, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> ChoiceRow(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> ChoiceRow(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     val c = LocalFlowColors.current
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(260.dp), style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -96,7 +96,7 @@ private fun <T> ChoiceRow(label: String, options: List<Pair<String, T>>, selecte
 }
 
 @Composable
-private fun Toggle(label: String, value: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, value: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
     ChoiceRow(label, listOf("On" to true, "Off" to false), value, onChange)
     if (hint != null) Text(hint, Modifier.padding(start = 260.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = LocalFlowColors.current.textDim)
 }
@@ -138,6 +138,7 @@ fun SettingsScreen(hub: ReceiverHub, onBack: () -> Unit) {
                 Toggle("Play phone audio", s.audioEnabled) { v -> set { it.copy(audioEnabled = v) } }
                 ChoiceRow("Default picture", listOf("Fit" to 0, "Fill" to 1, "Stretch" to 2), s.aspectMode) { v -> set { it.copy(aspectMode = v) } }
             }
+            item { AirPlaySettingsSection(hub) }
             item {
                 SectionLabel("Security & privacy")
                 Toggle("Ask every time", s.alwaysAsk, "When off, devices you chose \"Always allow\" for connect without a prompt.") { v -> set { it.copy(alwaysAsk = v) } }
@@ -195,7 +196,7 @@ fun SettingsScreen(hub: ReceiverHub, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DiagLine(k: String, v: String) {
+internal fun DiagLine(k: String, v: String) {
     val c = LocalFlowColors.current
     Row(Modifier.padding(vertical = 3.dp)) {
         Text(k, Modifier.width(240.dp), style = MaterialTheme.typography.bodyLarge, color = c.textDim)

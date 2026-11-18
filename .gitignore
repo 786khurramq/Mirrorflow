@@ -6,3 +6,5 @@ android/local.properties
 android/keystore.properties
 *.jks
 ios/*.xcodeproj
+android/airplay/src/main/cpp/third_party/
+android/airplay/.cxx/

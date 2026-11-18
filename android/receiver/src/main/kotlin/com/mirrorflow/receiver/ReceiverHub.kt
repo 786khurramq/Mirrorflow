@@ -28,7 +28,12 @@ sealed class Mode {
     data object Home : Mode()
     data class Mirroring(val deviceName: String, val platform: String) : Mode()
     data class Casting(val deviceName: String) : Mode()
+    /** Optional AirPlay receiver mode (airplay build flavour). */
+    data class AirPlay(val audioOnly: Boolean) : Mode()
 }
+
+/** An AirPlay device started while a MirrorFlow session is on screen; the TV user picks which one to keep. */
+data class SessionSwitchRequest(val id: String, val audioOnly: Boolean)
 
 data class NetState(
     val connected: Boolean = false,
@@ -80,6 +85,8 @@ class ReceiverHub(val context: Context) {
     val stats: StateFlow<MirrorStats> = _stats
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log = _log.asStateFlow()
+    private val _switch = MutableStateFlow<SessionSwitchRequest?>(null)
+    val switchRequest = _switch.asStateFlow()
     private val _serverError = MutableStateFlow<String?>(null)
     val serverError = _serverError.asStateFlow()
 
@@ -223,6 +230,7 @@ class ReceiverHub(val context: Context) {
     fun sessionCount() = sessions.size
 
     fun startMirroring(s: ClientSession) {
+        endAirPlayIfActive()
         val previous = mirrorOwner
         if (previous != null && previous !== s) previous.close("Another device started mirroring")
         cast.stopFromNetwork()
@@ -241,6 +249,7 @@ class ReceiverHub(val context: Context) {
     }
 
     fun claimCast(s: ClientSession?, name: String) {
+        endAirPlayIfActive()
         if (mirrorOwner != null) { mirrorOwner?.close("Media cast started"); stopMirroring() }
         castOwner = s
         _mode.value = Mode.Casting(name)
@@ -253,6 +262,7 @@ class ReceiverHub(val context: Context) {
 
     /** Called from the TV UI: disconnect whoever is mirroring or casting. */
     fun disconnectActive() {
+        endAirPlayIfActive()
         mirrorOwner?.close("Disconnected on TV")
         stopMirroring()
         cast.stop()
@@ -265,6 +275,58 @@ class ReceiverHub(val context: Context) {
     }
 
     var portal: PortalServer? = null
+
+    // ---- optional AirPlay mode ------------------------------------------------------------------
+
+    /** Called by the AirPlay extension (any thread) when an Apple device starts or stops showing content. */
+    fun onAirPlaySession(active: Boolean, audioOnly: Boolean) {
+        if (!active) {
+            _switch.value = null
+            if (_mode.value is Mode.AirPlay) _mode.value = Mode.Home
+            log("AirPlay session ended")
+            return
+        }
+        val current = _mode.value
+        if (current is Mode.Mirroring || current is Mode.Casting) {
+            // Two sessions can't share the screen: ask, and keep the current one if nobody answers.
+            val req = SessionSwitchRequest(Tokens.random(6), audioOnly)
+            _switch.value = req
+            bringToFront()
+            log("AirPlay request while a MirrorFlow session is active")
+            Thread {
+                Thread.sleep(ReceiverHub.APPROVAL_TIMEOUT_SEC * 1000L)
+                if (_switch.value?.id == req.id) resolveSwitch(req.id, switchToAirPlay = false)
+            }.apply { isDaemon = true }.start()
+        } else {
+            _mode.value = Mode.AirPlay(audioOnly)
+            log(if (audioOnly) "AirPlay audio started" else "AirPlay screen mirroring started")
+            bringToFront()
+        }
+    }
+
+    fun resolveSwitch(id: String, switchToAirPlay: Boolean) {
+        val req = _switch.value?.takeIf { it.id == id } ?: return
+        _switch.value = null
+        if (switchToAirPlay) {
+            mirrorOwner?.close("The TV switched to AirPlay")
+            stopMirroring()
+            castOwner?.close("The TV switched to AirPlay")
+            cast.stopFromNetwork()
+            _mode.value = Mode.AirPlay(req.audioOnly)
+            log("Switched to AirPlay")
+        } else {
+            com.mirrorflow.receiver.ext.ReceiverExtensions.airPlay?.restart() // disconnects the Apple device
+            log("Kept the MirrorFlow session; AirPlay device disconnected")
+        }
+    }
+
+    /** A MirrorFlow session is taking over the screen: disconnect the Apple device, if any. */
+    private fun endAirPlayIfActive() {
+        if (_mode.value is Mode.AirPlay) {
+            com.mirrorflow.receiver.ext.ReceiverExtensions.airPlay?.restart()
+            _mode.value = Mode.Home
+        }
+    }
 
     companion object {
         const val APPROVAL_TIMEOUT_SEC = 30

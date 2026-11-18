@@ -30,7 +30,7 @@ import com.mirrorflow.receiver.ReceiverService
 import com.mirrorflow.receiver.hub
 import kotlinx.coroutines.delay
 
-enum class Screen { Home, Settings, History, Files }
+enum class Screen { Home, Settings, History, Files, AirPlay, Miracast }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +39,11 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         setContent {
             MirrorFlowTheme(dark = true, tenFoot = true) {
-                ReceiverRoot(hub, onExit = { ReceiverService.stop(this); finishAndRemoveTask() })
+                ReceiverRoot(hub, onExit = {
+                    ReceiverService.stop(this)
+                    com.mirrorflow.receiver.ext.ReceiverExtensions.airPlay?.stop()
+                    finishAndRemoveTask()
+                })
             }
         }
     }
@@ -83,15 +87,21 @@ fun ReceiverRoot(hub: ReceiverHub, onExit: () -> Unit) {
             when (m) {
                 is Mode.Mirroring -> MirrorScreen(hub, m)
                 is Mode.Casting -> CastScreen(hub, m)
+                is Mode.AirPlay -> AirPlayPlaybackScreen(hub, m)
                 Mode.Home -> when (s) {
                     Screen.Home -> HomeScreen(hub, onNavigate = { screen = it }, onExit = onExit)
                     Screen.Settings -> SettingsScreen(hub, onBack = { screen = Screen.Home })
                     Screen.History -> HistoryScreen(hub, onBack = { screen = Screen.Home })
                     Screen.Files -> FilesScreen(hub, onBack = { screen = Screen.Home })
+                    Screen.AirPlay -> AirPlayScreen(hub, onBack = { screen = Screen.Home })
+                    Screen.Miracast -> MiracastScreen(hub, onBack = { screen = Screen.Home })
                 }
             }
         }
         if (saver) ScreenSaver(hub)
         approval?.let { ApprovalDialog(hub, it) }
+        val switchReq by hub.switchRequest.collectAsStateWithLifecycle()
+        switchReq?.let { SessionSwitchDialog(hub, it) }
+        AirPlayPinOverlay()
     }
 }

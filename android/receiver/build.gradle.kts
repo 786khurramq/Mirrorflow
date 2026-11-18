@@ -14,13 +14,14 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.mirrorflow.receiver"
     compileSdk = 35
+    ndkVersion = "27.2.12479018" // used to strip debug symbols from the AirPlay native libraries
 
     defaultConfig {
         applicationId = "com.mirrorflow.tv"
         minSdk = 26          // Android 8.0+: covers NVIDIA Shield (Android 11) and MINIX U8K Ultra (Android 11)
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -29,6 +30,17 @@ android {
             storePassword = keystoreProps.getProperty("storePassword")
             keyAlias = keystoreProps.getProperty("keyAlias")
             keyPassword = keystoreProps.getProperty("keyPassword")
+        }
+    }
+
+    // "standard": the original MirrorFlow receiver. "airplay": adds the optional AirPlay receiver mode
+    // (GPL-3.0 module, see android/airplay/THIRD_PARTY.md). Both install as the same app (update in place).
+    flavorDimensions += "modes"
+    productFlavors {
+        create("standard") { dimension = "modes" }
+        create("airplay") {
+            dimension = "modes"
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 
@@ -63,4 +75,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    "airplayImplementation"(project(":airplay"))
 }

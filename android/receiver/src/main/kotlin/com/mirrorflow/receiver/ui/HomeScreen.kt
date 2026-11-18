@@ -132,7 +132,7 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                 Column(Modifier.weight(0.85f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val p = pairing
                     Box(
-                        Modifier.size(280.dp).clip(RoundedCornerShape(28.dp)).background(Color.White).padding(14.dp),
+                        Modifier.size(230.dp).clip(RoundedCornerShape(26.dp)).background(Color.White).padding(14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
@@ -149,6 +149,9 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                     val secs = ((pairing?.expiresAt ?: 0) - now / 1000).coerceAtLeast(0)
                     Text(if (hidden) "Reveal codes to pair a new device" else "Scan with the MirrorFlow app or your camera · refreshes in ${secs / 60}:${"%02d".format(secs % 60)}",
                         style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+                    Spacer(Modifier.height(12.dp))
+                    // Optional receiver modes (AirPlay / Miracast). Additions only; the pairing UI above is unchanged.
+                    ReceiverModeCards(hub, onOpen = onNavigate, modifier = Modifier.fillMaxWidth())
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

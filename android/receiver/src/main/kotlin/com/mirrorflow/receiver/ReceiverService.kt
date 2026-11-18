@@ -27,6 +27,12 @@ import java.net.BindException
 
 class ReceiverApp : Application() {
     val hub: ReceiverHub by lazy { ReceiverHub(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Installs optional receiver modes for this build flavour (AirPlay in "airplay", nothing in "standard").
+        com.mirrorflow.receiver.ext.ExtensionsInstaller.install(this)
+    }
 }
 
 val Context.hub: ReceiverHub get() = (applicationContext as ReceiverApp).hub
@@ -62,6 +68,7 @@ class ReceiverService : Service() {
             .createMulticastLock("mirrorflow-mdns").apply { setReferenceCounted(false); acquire() }
         startServers()
         watchNetwork()
+        com.mirrorflow.receiver.ext.ReceiverExtensions.airPlay?.applySettings(startIfAuto = true)
         main.post(ticker)
     }
 
@@ -181,8 +188,9 @@ class ReceiverService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && context.hub.settings.current.startOnBoot) {
-            ReceiverService.start(context)
-        }
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val s = context.hub.settings.current
+        if (s.startOnBoot) ReceiverService.start(context)
+        else if (s.airplayEnabled && s.airplayAutoStart) com.mirrorflow.receiver.ext.ReceiverExtensions.airPlay?.applySettings(startIfAuto = true)
     }
 }

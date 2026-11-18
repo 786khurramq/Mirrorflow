@@ -25,7 +25,9 @@ MirrorFlow mirrors Android phones and tablets, and broadcasts iPhones and iPads,
 | File Share | ✅ | ✅ | Stored in the TV's *Received files* (play, save to Downloads, delete) |
 | Browser portal | Any phone camera → scan QR → upload files and control playback | | **Not screen mirroring.** Browsers can't capture a phone screen. |
 | DRM apps (Netflix, Disney+, …) | Black | Black | Enforced by Android/iOS. Use the app's own cast button. |
-| AirPlay / Google Cast receiver | ✗ | ✗ | MirrorFlow is **not** an AirPlay or Chromecast receiver and doesn't claim to be. |
+| Native AirPlay receiver (no app on the iPhone) | n/a | ✅ in the **"airplay" receiver build** (UxPlay, GPL-3.0) | Optional mode, see *Optional receiver modes* below. Not tested on hardware yet. |
+| Samsung Smart View / Miracast receiver | ✗ | n/a | Not possible as an app on these boxes; see [MIRACAST_FEASIBILITY.md](MIRACAST_FEASIBILITY.md) |
+| Google Cast receiver | ✗ | ✗ | MirrorFlow is not a Chromecast receiver (the Shield has Google Cast built in). |
 | Multiple TVs | ✅ Mirror to several TVs at once; cast to a selected one | One TV per broadcast | |
 | Internet / remote casting | Not included | Not included | LAN only by design. Remote casting would be a separate, opt-in feature. |
 
@@ -51,16 +53,21 @@ If you later want internet casting, add WebRTC as a separate optional transport.
 cd android
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties     # path to your SDK (Android Studio writes this for you)
 ./gradlew :protocol:test                                  # protocol + TLS + iOS-interop tests
-./gradlew assembleDebug                                   # debug APKs
+./airplay/fetch-third-party.sh                            # only needed for the "airplay" receiver flavour
+./gradlew assembleDebug                                   # debug APKs (both receiver flavours + phone)
 ./gradlew assembleRelease                                 # R8-minified release APKs
+./gradlew :receiver:assembleStandardRelease               # receiver without AirPlay (no GPL code, no NDK needed)
 ```
 
 Outputs:
 
 | APK | Path | Package |
 |---|---|---|
-| TV receiver (debug) | `receiver/build/outputs/apk/debug/receiver-debug.apk` | `com.mirrorflow.tv.debug` |
-| TV receiver (release) | `receiver/build/outputs/apk/release/receiver-release.apk` | `com.mirrorflow.tv` |
+| TV receiver, standard (release) | `receiver/build/outputs/apk/standard/release/receiver-standard-release.apk` | `com.mirrorflow.tv` |
+| TV receiver **with AirPlay** (release) | `receiver/build/outputs/apk/airplay/release/receiver-airplay-release.apk` | `com.mirrorflow.tv` |
+| Debug builds | `receiver/build/outputs/apk/<flavour>/debug/…` | `com.mirrorflow.tv.debug` |
+
+Both receiver flavours use the same package name, so either one updates the other in place, with settings, history and trusted devices kept. The AirPlay flavour needs the **Android NDK r27** and **CMake 3.22.1** (`sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"`), plus the sources from `fetch-third-party.sh`.
 | Phone (debug) | `sender/build/outputs/apk/debug/sender-debug.apk` | `com.mirrorflow.mobile.debug` |
 | Phone (release) | `sender/build/outputs/apk/release/sender-release.apk` | `com.mirrorflow.mobile` |
 
@@ -94,6 +101,42 @@ EOF
 Install `sender-release.apk` on the phone (e.g. Galaxy S24 Ultra) and allow installs from your browser or file manager.
 
 ---
+
+## Optional receiver modes: AirPlay and Miracast
+
+### AirPlay (Apple Screen Mirroring), "airplay" receiver build
+
+iPhone and iPad mirror **with no MirrorFlow app**: *Control Centre → Screen Mirroring → MirrorFlow*. The engine is **UxPlay** in its Android port **android-airplay-server** (both GPL-3.0). It runs as its own `AirPlayService`, separate from MirrorFlow's receiver, and decodes H.264/HEVC on the TV's hardware decoder. Audio (AAC-ELD, AAC-LC, ALAC) plays through Oboe.
+
+* **Turn it on:** Receiver → home screen *AirPlay* card (or Settings → *AirPlay*) → **Turn on AirPlay**. Options: AirPlay name, **Require PIN** (the TV shows a 4-digit code), start automatically (with MirrorFlow and at boot), resolution (720p / 1080p / 4K / TV native), 30/60 fps, HEVC auto/off/on, AirPlay audio (music) on/off.
+* **Screens:** the AirPlay screen shows readiness, discovery state, the connected device, Start / Stop / Restart / Disconnect, diagnostics (network, VPN, port 7000, mDNS records, decoders, a **Test discovery** self-check) and the AirPlay log.
+* **One session at a time:** if an iPhone starts AirPlay while a MirrorFlow session is on screen, the TV asks **Switch to AirPlay / Keep current** (30 s, keeps the current session if nobody answers). A MirrorFlow connection that's approved while AirPlay is showing disconnects the Apple device. Media Cast, file sharing and the browser portal keep working throughout.
+* **Turning AirPlay off** stops its service and removes its network announcements. Nothing stays running. *Exit* on the home screen stops both receivers.
+* **Licence:** the AirPlay build is GPL-3.0 when you distribute it. See [android/airplay/THIRD_PARTY.md](android/airplay/THIRD_PARTY.md). The *standard* build stays free of GPL code.
+
+**AirPlay test on iPhone/iPad** (do this on both boxes):
+1. Install `receiver-airplay-release.apk`, open MirrorFlow, then **AirPlay → Turn on AirPlay**. The card should read **Ready**, and **Test discovery** should report "OK".
+2. iPhone on the same Wi-Fi: **Control Centre → Screen Mirroring**. "<receiver name>" should appear within a few seconds.
+3. Select it. The TV goes full screen. Check portrait and landscape, video in Photos, sound from YouTube or Music, and the iPhone volume buttons.
+4. **Stop Mirroring** on the iPhone: the TV returns to the home screen.
+5. Turn on **Require PIN**, then reconnect: a 4-digit PIN appears on the TV; enter it on the iPhone.
+6. Reconnection: start mirroring, then turn Wi-Fi off and on on the iPhone (or change the TV's network). The receiver re-announces itself; reconnect from Control Centre.
+7. iPad: repeat steps 2–4. Music only: AirPlay a song from Apple Music. The TV shows "AirPlay audio".
+8. Conflict: start MirrorFlow mirroring from the phone, then AirPlay from the iPhone. The TV should ask *Switch / Keep current*.
+
+### Miracast / Samsung Smart View: not possible as an app
+
+A Smart View receiver must advertise itself through a Wi-Fi Direct *Wi-Fi Display* element. On Android only system apps signed by the device maker can do that (`CONFIGURE_WIFI_DISPLAY`). I stopped at the feasibility stage as you asked. The full report is in [MIRACAST_FEASIBILITY.md](MIRACAST_FEASIBILITY.md). The home screen *Miracast* card opens a screen that explains this and checks the actual box.
+
+**Smart View check on the Galaxy S24 Ultra:** Quick panel → Smart View. MirrorFlow is **expected not to appear**. On the TV, open the *Miracast* card: it should report Wi-Fi Direct support and "Wi-Fi Display permission: Not granted (system apps only)". To mirror the S24 Ultra, use the MirrorFlow Android app or Google Cast on the Shield.
+
+### Compatibility results for these two features
+
+| | MINIX U8K Ultra (Android 11, 32-bit) | NVIDIA Shield TV Pro (Android TV 11, 64-bit) |
+|---|---|---|
+| AirPlay native library | Built for **armeabi-v7a** ✅ | Built for **arm64-v8a** ✅ |
+| AirPlay on real hardware | ⚠️ **Not tested.** No device was available here | ⚠️ **Not tested** |
+| Miracast / Smart View | ❌ Not possible as an app (see report) | ❌ Not possible as an app; no built-in Miracast (Google Cast instead) |
 
 ## Building the iOS app
 
@@ -146,6 +189,8 @@ No app on the phone? Scan the TV's QR code with the camera. The browser opens th
 | Protocol unit tests: framing, JSON, QR payload, PIN lockout, single-use QR tokens, **real TLS handshake with pinning accept/reject** | ✅ 6/6 pass |
 | **Interop test:** frames and JSON produced by the iOS Swift encoder decode in the Kotlin receiver | ✅ pass |
 | Android receiver and phone apps compile (debug and R8 release) | ✅ |
+| Receiver "standard" and "airplay" flavours compile (debug + R8 release); AirPlay native library built for arm64-v8a and armeabi-v7a; all 21 native→Kotlin callbacks survive R8 | ✅ |
+| AirPlay mirroring with a real iPhone/iPad | ⚠️ Not tested here (no Apple device or TV box available) |
 | Swift sources parse-checked with the Swift 6 toolchain; Swift QR parser verified against the Kotlin QR format | ✅ |
 | Full iOS build (UIKit/ReplayKit/VideoToolbox type-check) | ⚠️ Needs Xcode on a Mac; not compiled here |
 | On real hardware: Shield TV Pro, MINIX U8K Ultra, phones, iPhone | ⚠️ **Not yet tested.** Run the checklist below. |
@@ -187,6 +232,8 @@ android/
   design/     Compose design system (Midnight Flow + Spectrum)
   receiver/   Android TV app
   sender/     Android phone/tablet app
+  airplay/    Optional AirPlay receiver module (GPL-3.0): UxPlay native engine + AirPlayEngine/AirPlayService
+  receiver/src/standard, receiver/src/airplay   flavour glue (no AirPlay / AirPlay)
 ios/
   project.yml XcodeGen spec (app + Broadcast Upload Extension, App Group)
   Shared/     Protocol, TLS connection, App Group store (used by both targets)
@@ -196,6 +243,8 @@ PROTOCOL.md
 ```
 
 ## Future-proofing notes
+
+* **Android 15+ boot start:** MirrorFlow's own `ReceiverService` declares `connectedDevice|mediaPlayback`; Android 15 forbids starting `mediaPlayback` services from boot. This doesn't affect your Android 11 boxes. AirPlay already uses `connectedDevice` only.
 
 * **Android 16+ "local network" permission:** when you raise `targetSdk` past 35, add the new runtime permission request in both Android apps.
 * **Google TV Streamer (Android 14):** foreground service types are already declared (`connectedDevice|mediaPlayback`).

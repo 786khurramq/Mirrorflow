@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "MirrorFlow"
-include(":protocol", ":design", ":sender", ":receiver")
+include(":protocol", ":design", ":sender", ":receiver", ":airplay")
