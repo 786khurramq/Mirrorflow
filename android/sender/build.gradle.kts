@@ -19,8 +19,8 @@ android {
         applicationId = "com.mirrorflow.mobile"
         minSdk = 26          // Android 8.0+. Phone audio capture needs Android 10+.
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {

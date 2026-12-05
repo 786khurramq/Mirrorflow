@@ -5,12 +5,21 @@ import android.content.pm.PackageManager
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +53,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -250,7 +263,7 @@ fun ScanScreen(hub: SenderHub, onBack: () -> Unit, onPaired: () -> Unit, onManua
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; denied = !it }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
 
-    Page("Scan QR code", onBack, subtitle = "Point your camera at the code on the TV", scroll = true) {
+    Page("Scan QR code", onBack, subtitle = "Point your camera at the code on the TV. Pinch or use the zoom buttons if it's far away", scroll = true) {
         if (granted) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp)).border(2.dp, Flow.Spectrum, RoundedCornerShape(28.dp))) {
                 QrCamera { text ->
@@ -282,7 +295,11 @@ fun ScanScreen(hub: SenderHub, onBack: () -> Unit, onPaired: () -> Unit, onManua
     }
 }
 
-/** CameraX preview + ZXing QR decoding on the luminance plane. [onCode] returns true to stop scanning. */
+/**
+ * CameraX preview + ZXing QR decoding on the luminance plane. [onCode] returns true to stop scanning.
+ * Zoom: pinch on the preview, drag the slider, or tap 1x/2x/4x. Tap the preview to focus there.
+ * Starts at 2x (clamped to what the camera supports) so a TV across the room is readable without walking up to it.
+ */
 @Composable
 private fun QrCamera(onCode: (String) -> Boolean) {
     val context = LocalContext.current
@@ -290,32 +307,101 @@ private fun QrCamera(onCode: (String) -> Boolean) {
     val executor = remember { Executors.newSingleThreadExecutor() }
     var done by remember { mutableStateOf(false) }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var minZoom by remember { mutableFloatStateOf(1f) }
+    var maxZoom by remember { mutableFloatStateOf(1f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    fun applyZoom(z: Float) {
+        val cam = camera ?: return
+        val clamped = z.coerceIn(minZoom, maxZoom)
+        zoom = clamped
+        cam.cameraControl.setZoomRatio(clamped)
+    }
     DisposableEffect(Unit) { onDispose { executor.shutdown(); runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() } } }
-    AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-        val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-        val future = ProcessCameraProvider.getInstance(ctx)
-        future.addListener({
-            val provider = future.get()
-            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-            val reader = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true)) }
-            @Suppress("DEPRECATION")
-            val analysis = ImageAnalysis.Builder().setTargetResolution(Size(1280, 720))
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            analysis.setAnalyzer(executor) { image ->
-                try {
-                    if (done) return@setAnalyzer
-                    val plane = image.planes[0]
-                    val buf = plane.buffer; val bytes = ByteArray(buf.remaining()); buf.get(bytes)
-                    val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
-                    val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
-                    reader.reset()
-                    if (text != null) main.post { if (!done && onCode(text)) done = true }
-                } finally { image.close() }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+            val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+            previewView = view
+            val future = ProcessCameraProvider.getInstance(ctx)
+            future.addListener({
+                val provider = future.get()
+                val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+                val reader = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true)) }
+                // Full HD analysis frames: the pairing code is dense, and more pixels per module means it decodes from further away.
+                val selector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .build()
+                val analysis = ImageAnalysis.Builder().setResolutionSelector(selector)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                analysis.setAnalyzer(executor) { image ->
+                    try {
+                        if (done) return@setAnalyzer
+                        val plane = image.planes[0]
+                        val buf = plane.buffer; val bytes = ByteArray(buf.remaining()); buf.get(bytes)
+                        val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
+                        val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text }.getOrNull()
+                        reader.reset()
+                        if (text != null) main.post { if (!done && onCode(text)) done = true }
+                    } finally { image.close() }
+                }
+                runCatching {
+                    provider.unbindAll()
+                    val cam = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    camera = cam
+                    val zs = cam.cameraInfo.zoomState.value
+                    minZoom = zs?.minZoomRatio ?: 1f
+                    maxZoom = zs?.maxZoomRatio ?: 1f
+                    applyZoom(2f)
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+            view
+        })
+        // Gesture layer: two-finger pinch zooms; a single tap focuses. One-finger drags pass through so the page still scrolls.
+        Box(Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val factor = event.calculateZoom()
+                            if (factor != 1f) applyZoom(zoom * factor)
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
             }
-            runCatching { provider.unbindAll(); provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis) }
-        }, ContextCompat.getMainExecutor(ctx))
-        view
-    })
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val cam = camera ?: return@detectTapGestures
+                    val v = previewView ?: return@detectTapGestures
+                    val point = v.meteringPointFactory.createPoint(offset.x, offset.y)
+                    runCatching { cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build()) }
+                }
+            })
+        if (camera != null && maxZoom > minZoom) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(1f, 2f, 4f).filter { it in minZoom..maxZoom || it == 1f }.forEach { z ->
+                        val selected = kotlin.math.abs(zoom - z) < 0.05f
+                        Box(Modifier.clip(RoundedCornerShape(50))
+                            .background(if (selected) Flow.Cyan else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f))
+                            .clickable { applyZoom(z) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Text("${z.toInt()}x", color = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(String.format(java.util.Locale.UK, "%.1fx", zoom), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                Slider(value = zoom, onValueChange = { applyZoom(it) }, valueRange = minZoom..maxZoom,
+                    colors = SliderDefaults.colors(thumbColor = Flow.Cyan, activeTrackColor = Flow.Cyan))
+            }
+        }
+    }
 }
 
 /** Pairing + connection progress for the target chosen on the previous screen. */
