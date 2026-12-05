@@ -95,6 +95,8 @@ class ReceiverHub(val context: Context) {
     private val _portalStatus = MutableStateFlow<PortalStatus>(PortalStatus.Checking)
     val portalStatus = _portalStatus.asStateFlow()
     @Volatile var portalStartError: String? = null
+    /** The Wi-Fi/Ethernet network the QR address belongs to (not the VPN). */
+    @Volatile private var lanNetwork: Network? = null
     private val _switch = MutableStateFlow<SessionSwitchRequest?>(null)
     val switchRequest = _switch.asStateFlow()
     private val _serverError = MutableStateFlow<String?>(null)
@@ -146,7 +148,7 @@ class ReceiverHub(val context: Context) {
                 else -> continue
             }
             // Prefer Ethernet over Wi-Fi when both are up.
-            if (best.ipv4 == null || transport == "Ethernet") best = NetState(true, transport, ip, false)
+            if (best.ipv4 == null || transport == "Ethernet") { best = NetState(true, transport, ip, false); lanNetwork = n }
         }
         _net.value = best.copy(vpn = vpn)
         refreshPairing()
@@ -179,14 +181,20 @@ class ReceiverHub(val context: Context) {
         _portalStatus.value = PortalStatus.Checking
         val port = portalPort
         Thread {
-            val result = runCatching {
-                val c = java.net.URL("http://$ip:$port/healthz").openConnection() as java.net.HttpURLConnection
+            fun probe(url: String, network: Network?) = runCatching {
+                // A VPN on the TV (e.g. VPN GB) would route this check into the tunnel; bind it to the LAN network.
+                val u = java.net.URL(url)
+                val c = (network?.openConnection(u) ?: u.openConnection()) as java.net.HttpURLConnection
                 c.connectTimeout = 2500; c.readTimeout = 2500; c.useCaches = false
                 try { c.responseCode == 200 && c.inputStream.bufferedReader().readText().trim() == PortalServer.HEALTH } finally { c.disconnect() }
             }
+            val lan = probe("http://$ip:$port/healthz", lanNetwork)
+            // If the VPN forbids even that, loopback still proves the portal is running.
+            val running = lan.getOrDefault(false) || probe("http://127.0.0.1:$port/healthz", null).getOrDefault(false)
             if (_net.value.ipv4 != ip) return@Thread // network changed meanwhile; a newer check is running
-            _portalStatus.value = if (result.getOrDefault(false)) PortalStatus.Ready("http://$ip:$port")
-            else PortalStatus.Unavailable("The portal isn't answering at $ip:$port (${result.exceptionOrNull()?.javaClass?.simpleName ?: "bad response"}).")
+            if (!lan.getOrDefault(false) && running) log("Portal running; LAN self-check blocked (${lan.exceptionOrNull()?.javaClass?.simpleName}), likely the VPN")
+            _portalStatus.value = if (running) PortalStatus.Ready("http://$ip:$port")
+            else PortalStatus.Unavailable("not answering at $ip:$port")
             log("Browser portal: ${_portalStatus.value}")
             refreshPairing()
         }.apply { isDaemon = true }.start()

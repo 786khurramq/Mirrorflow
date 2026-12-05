@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,7 +98,7 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
 
     FlowBackground {
-        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Wordmark(logoSize = 44.dp)
                 Spacer(Modifier.weight(1f))
@@ -106,38 +108,43 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                     else -> StatusPill("Ready to connect", StatusTone.Good, pulse = true)
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+            // Everything below must fit a 960x540 dp TV screen (1080p at xhdpi, also 4K at xxxhdpi), with room for the buttons.
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 Column(Modifier.weight(1.15f).fillMaxHeight()) {
                     Text(settings.receiverName, style = MaterialTheme.typography.displayMedium, color = c.text, maxLines = 1)
                     Spacer(Modifier.height(6.dp))
                     val netText = when {
                         !net.connected -> "Not connected to a network. Connect this device to Wi-Fi or Ethernet."
-                        else -> "${net.transport} · ${net.ipv4}" + if (net.vpn) "  ·  VPN active (may block local connections)" else ""
+                        else -> "${net.transport} · ${net.ipv4}" + if (net.vpn) " · VPN on, may block phones" else ""
                     }
-                    Text(netText, style = MaterialTheme.typography.bodyLarge, color = if (net.vpn || !net.connected) Flow.Warning else c.textDim)
-                    serverError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Flow.Danger) }
-                    Spacer(Modifier.height(22.dp))
+                    Text(netText, style = MaterialTheme.typography.bodyMedium, color = if (net.vpn || !net.connected) Flow.Warning else c.textDim,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    serverError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Flow.Danger, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Spacer(Modifier.height(12.dp))
 
-                    GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp)) {
+                    GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 10.dp)) {
                         Text("PAIRING PIN", style = MaterialTheme.typography.labelMedium, color = c.textDim)
                         val p = pairing
                         val locked = p != null && p.lockedUntil * 1000 > now
                         Text(
                             when { hidden -> "• • •  • • •"; locked -> "Locked"; p == null -> "------"; else -> p.pin.chunked(3).joinToString("  ") },
-                            style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, brush = Flow.Spectrum),
+                            style = MaterialTheme.typography.displayMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, brush = Flow.Spectrum),
                         )
                         Text("Security code  ${p?.securityCode ?: ""}", style = MaterialTheme.typography.bodyMedium, color = c.textDim)
                     }
-                    Spacer(Modifier.height(20.dp))
-                    Instruction(1, "Open MirrorFlow on your phone or tablet, on the same network as this TV.")
-                    Instruction(2, "Tap Scan QR, or pick \"${settings.receiverName}\" from Nearby and enter the PIN.")
-                    Instruction(3, "Accept the request here with your remote. No phone app? Scan with the camera to send files.")
+                    Spacer(Modifier.height(12.dp))
+                    Instruction(1, "Open MirrorFlow on your phone, on this network.")
+                    Instruction(2, "Scan this QR code, or use Nearby and the PIN.")
+                    Instruction(3, "Accept the request here with your remote.")
                 }
-                Column(Modifier.weight(0.85f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                BoxWithConstraints(Modifier.weight(0.85f).fillMaxHeight()) {
+                // The QR takes whatever height is left after the captions and mode cards (max 230 dp).
+                val qrSize = (maxHeight - 170.dp).coerceIn(140.dp, 230.dp)
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val p = pairing
                     Box(
-                        Modifier.size(230.dp).clip(RoundedCornerShape(26.dp)).background(Color.White).padding(14.dp),
+                        Modifier.size(qrSize).clip(RoundedCornerShape(22.dp)).background(Color.White).padding(12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
@@ -150,24 +157,26 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
                             else -> QrImage(p.uri)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     val secs = ((pairing?.expiresAt ?: 0) - now / 1000).coerceAtLeast(0)
-                    Text(if (hidden) "Reveal codes to pair a new device" else "Scan with the MirrorFlow app or your camera · refreshes in ${secs / 60}:${"%02d".format(secs % 60)}",
-                        style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+                    Text(if (hidden) "Reveal codes to pair a new device" else "Scan with MirrorFlow · refreshes in ${secs / 60}:${"%02d".format(secs % 60)}",
+                        style = MaterialTheme.typography.bodyMedium, color = c.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Browser portal state: the manual address (log in with the PIN) or why the browser can't be used.
                     if (!hidden) when (val ps = portal) {
                         is PortalStatus.Ready -> if (settings.portalEnabled && !settings.privacyMode)
-                            Text("Browser: ${ps.url}  (enter the PIN)", style = MaterialTheme.typography.bodyMedium, color = Flow.Cyan)
-                        else Text("Browser portal is off in Settings. Camera scans need the MirrorFlow app.", style = MaterialTheme.typography.bodyMedium, color = Flow.Warning)
-                        is PortalStatus.Checking -> Text("Starting browser portal…", style = MaterialTheme.typography.bodyMedium, color = c.textDim)
-                        is PortalStatus.Unavailable -> Text("Browser connect unavailable: ${ps.reason} The MirrorFlow app can still scan this code.",
-                            style = MaterialTheme.typography.bodyMedium, color = Flow.Warning, maxLines = 2)
+                            Text("Browser: ${ps.url.removePrefix("http://")} + PIN", style = MaterialTheme.typography.bodyMedium, color = Flow.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        else Text("Browser portal is off in Settings", style = MaterialTheme.typography.bodyMedium, color = Flow.Warning, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        is PortalStatus.Checking -> Text("Starting browser portal…", style = MaterialTheme.typography.bodyMedium, color = c.textDim, maxLines = 1)
+                        is PortalStatus.Unavailable -> Text("Browser upload unavailable: ${ps.reason}",
+                            style = MaterialTheme.typography.bodyMedium, color = Flow.Warning, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.weight(1f))
                     // Optional receiver modes (AirPlay / Miracast). Additions only; the pairing UI above is unchanged.
                     ReceiverModeCards(hub, onOpen = onNavigate, modifier = Modifier.fillMaxWidth())
                 }
+                }
             }
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (settings.privacyMode) {
                     SpectrumButton(if (hidden) "Show codes" else "Hide codes", { revealUntil = if (hidden) now + 60_000 else 0 },
@@ -187,12 +196,12 @@ fun HomeScreen(hub: ReceiverHub, onNavigate: (Screen) -> Unit, onExit: () -> Uni
 @Composable
 private fun Instruction(n: Int, text: String) {
     val c = LocalFlowColors.current
-    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Flow.Spectrum), contentAlignment = Alignment.Center) {
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(26.dp).clip(RoundedCornerShape(9.dp)).background(Flow.Spectrum), contentAlignment = Alignment.Center) {
             Text("$n", color = Color.White, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.width(14.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.text)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

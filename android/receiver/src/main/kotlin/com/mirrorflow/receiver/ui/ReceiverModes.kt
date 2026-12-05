@@ -116,23 +116,25 @@ fun ReceiverModeCards(hub: ReceiverHub, onOpen: (Screen) -> Unit, modifier: Modi
         else -> "Stopped" to StatusTone.Warn
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ModeCard("AirPlay", "Apple Screen Mirroring", apText, apTone, Modifier.weight(1f)) { onOpen(Screen.AirPlay) }
-        ModeCard("Miracast", "Samsung Smart View", "Not supported", StatusTone.Idle, Modifier.weight(1f)) { onOpen(Screen.Miracast) }
+        ModeCard("AirPlay", apText, apTone, Modifier.weight(1f)) { onOpen(Screen.AirPlay) }
+        ModeCard("Miracast", "Not supported", StatusTone.Idle, Modifier.weight(1f)) { onOpen(Screen.Miracast) }
     }
 }
 
 @Composable
-private fun ModeCard(title: String, subtitle: String, status: String, tone: StatusTone, modifier: Modifier, onClick: () -> Unit) {
+private fun ModeCard(title: String, status: String, tone: StatusTone, modifier: Modifier, onClick: () -> Unit) {
     val c = LocalFlowColors.current
-    GlassCard(modifier, onClick = onClick, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), corner = 16.dp) {
+    val color = when (tone) {
+        StatusTone.Good -> Flow.Success; StatusTone.Warn -> Flow.Warning; StatusTone.Bad -> Flow.Danger
+        StatusTone.Active -> Flow.Cyan; StatusTone.Idle -> c.textDim
+    }
+    GlassCard(modifier, onClick = onClick, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), corner = 16.dp) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = c.textDim, maxLines = 1)
-            }
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
+            Spacer(Modifier.width(8.dp))
+            Text(status, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(4.dp))
-        StatusPill(status, tone)
     }
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Receiver 1.1.2: TV home screen layout fix, VPN-proof portal check
+- `ui/HomeScreen.kt`: the home screen now fits 960x540 dp (1080p TV). Instructions and network status are one line each, the PIN is slightly smaller, the QR sizes itself to the space left, and mode cards no longer collapse. Same design.
+- `ui/ReceiverModes.kt`: compact AirPlay/Miracast cards (title + status line).
+- `ReceiverHub.kt`: the portal self-check is bound to the LAN network (a VPN on the TV no longer routes it into the tunnel) with a loopback fallback, so a VPN no longer falsely reports "portal isn't answering".
+- `src/test/.../HomeScreenshotTest.kt`: renders the home screen at TV size (build/screenshots).
+
 ## Receiver 1.1.1: bug fixes (QR browser connect, Settings remote focus, mirroring overlay remote control)
 
 ### Bug 1: QR browser connect
